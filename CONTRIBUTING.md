@@ -27,16 +27,17 @@ repository's minimum version.
 ### CodeRabbit Verify setup
 
 Set the saved setup command to `bash ./scripts/verify-setup` and run it from
-the repository root. The script requires mise on PATH and the
-[Steady installation tools](#running-tests). It installs the Go version from
-`go.mod` with mise, adds it to PATH for the setup process, downloads the Go
+the repository root. The script provisions the Go version from `go.mod`
+directly (downloading the official toolchain archive when `go` is not
+already on PATH), adds it to PATH for the setup process, downloads the Go
 dependencies, builds the SDK, and installs the pinned Steady mock. Setup does
-not require sudo, a login shell, or API credentials. It needs network access
-to download the pinned tools and dependencies the first time.
+not require mise, sudo, a login shell, or API credentials. It needs network
+access to download the pinned tools and dependencies the first time.
 
 Setup does not activate Go in later shells. For Go commands in a separate
-shell, use `mise exec "go@$(awk '$1 == "go" { print $2; exit }' go.mod)" -- go …`
-from the repository root.
+shell, install the toolchain first (for example with `mise install
+"go@$(awk '$1 == "go" { print $2; exit }' go.mod)"`) or reuse the SDK cached
+by the setup script under the workspace `.cache/openai-go-qa` directory.
 
 ## Modifying/Adding code
 

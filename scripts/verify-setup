@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+
+if ! command -v mise >/dev/null 2>&1; then
+  echo 'Verify setup requires mise on PATH to provision Go.' >&2
+  exit 1
+fi
+
+go_version="$(awk '$1 == "go" { print $2; exit }' go.mod)"
+if [[ -z "$go_version" ]]; then
+  echo 'Verify setup could not read the Go version from go.mod.' >&2
+  exit 1
+fi
+
+# A noninteractive setup shell does not activate tools installed by mise.
+go_tool="go@$go_version"
+if ! go_install="$(mise where "$go_tool" 2>/dev/null)"; then
+  mise install --yes "$go_tool"
+  go_install="$(mise where "$go_tool")"
+fi
+export PATH="$go_install/bin:$PATH"
+export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly
+
+for module in . examples internal/testdata/consumer tools; do
+  go -C "$module" mod download
+done
+go build ./...
+./scripts/steady/install

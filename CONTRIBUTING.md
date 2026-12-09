@@ -20,7 +20,27 @@ CI tests every supported Go release line with `GOTOOLCHAIN=local`, so
 contributors should not rely on automatic toolchain downloads to satisfy the
 repository's minimum version.
 
+<!-- coderabbit-ai-generated:v1 -->
+
+<!-- coderabbit-ai-generated-section:v1:c4b87c70f4f4344ee778e3f46fc15691b919119fb1816c9d2786af612cd562f2 -->
+
+### CodeRabbit Verify setup
+
+Set the saved setup command to `bash ./scripts/verify-setup` and run it from
+the repository root. The script requires mise on PATH and the
+[Steady installation tools](#running-tests). It installs the Go version from
+`go.mod` with mise, adds it to PATH for the setup process, downloads the Go
+dependencies, builds the SDK, and installs the pinned Steady mock. Setup does
+not require sudo, a login shell, or API credentials. It needs network access
+to download the pinned tools and dependencies the first time.
+
+Setup does not activate Go in later shells. For Go commands in a separate
+shell, use `mise exec "go@$(awk '$1 == "go" { print $2; exit }' go.mod)" -- go …`
+from the repository root.
+
 ## Modifying/Adding code
+
+<!-- /coderabbit-ai-generated:v1 -->
 
 Most of the SDK is generated code. Modifications to code will be persisted between generations, but may
 result in merge conflicts between manual patches and changes from the generator. The generator will never

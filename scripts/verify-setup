@@ -3,24 +3,90 @@ set -euo pipefail
 
 cd "$(dirname "$0")/.."
 
-if ! command -v mise >/dev/null 2>&1; then
-  echo 'Verify setup requires mise on PATH to provision Go.' >&2
-  exit 1
-fi
+workspace="${WORKSPACE_ROOT:-$HOME/workspace}"
+cache_root="$workspace/.cache/openai-go-qa"
+mkdir -p "$cache_root"
 
 go_version="$(awk '$1 == "go" { print $2; exit }' go.mod)"
 if [[ -z "$go_version" ]]; then
   echo 'Verify setup could not read the Go version from go.mod.' >&2
   exit 1
 fi
+go_line="$(printf '%s' "$go_version" | cut -d. -f1,2)"
+have_go="$(go version 2>/dev/null | awk '{print $3}' | sed 's/^go//')"
+if [[ -n "$have_go" && "$have_go" == "$go_line".* ]]; then
+  :
+else
+  # Resolve the newest patch release on the go.mod major.minor line.
+  release="$(python3 - "$go_version" <<'PY' 2>/dev/null || true
+import json, sys, urllib.request
+line = ".".join(sys.argv[1].split(".")[:2])
+with urllib.request.urlopen("https://go.dev/dl/?mode=json", timeout=30) as r:
+    releases = json.load(r)
+for rel in releases:
+    v = rel.get("version", "")
+    if v.startswith("go" + line + "."):
+        print(v)
+        break
+PY
+)"
+  if [[ -z "$release" ]]; then
+    echo "Verify setup could not resolve a Go release for go.mod line $go_version." >&2
+    exit 1
+  fi
 
-# A noninteractive setup shell does not activate tools installed by mise.
-go_tool="go@$go_version"
-if ! go_install="$(mise where "$go_tool" 2>/dev/null)"; then
-  mise install --yes "$go_tool"
-  go_install="$(mise where "$go_tool")"
+  os="$(uname -s | tr '[:upper:]' '[:lower:]')"
+  arch="$(uname -m)"
+  case "$arch" in
+    x86_64|amd64) arch="amd64" ;;
+    aarch64|arm64) arch="arm64" ;;
+    *) echo "Verify setup does not support arch $arch." >&2; exit 1 ;;
+  esac
+  case "$os" in
+    linux|darwin) ;;
+    *) echo "Verify setup does not support OS $os." >&2; exit 1 ;;
+  esac
+
+  sdk_dir="$cache_root/go-sdk-$release"
+  if [[ ! -x "$sdk_dir/bin/go" ]]; then
+    meta="$(python3 - "$release" "$os" "$arch" <<'PY'
+import json, sys, urllib.request
+version, goos, goarch = sys.argv[1:4]
+with urllib.request.urlopen("https://go.dev/dl/?mode=json&include=all", timeout=30) as r:
+    releases = json.load(r)
+for rel in releases:
+    if rel.get("version") == version:
+        for f in rel.get("files", []):
+            if f.get("os") == goos and f.get("arch") == goarch and f.get("kind") == "archive":
+                print(f["filename"], f["sha256"])
+                break
+        break
+PY
+)"
+    filename="${meta%% *}"
+    sha256="${meta##* }"
+    if [[ -z "$filename" || -z "$sha256" ]]; then
+      echo "Verify setup could not find a Go archive for $release $os/$arch." >&2
+      exit 1
+    fi
+    tarball="$cache_root/$filename"
+    if [[ ! -f "$tarball" ]]; then
+      curl -fsSL --retry 3 -o "$tarball" "https://go.dev/dl/$filename"
+    fi
+    if command -v sha256sum >/dev/null 2>&1; then
+      echo "$sha256  $tarball" | sha256sum -c - >/dev/null
+    else
+      echo "$sha256  $tarball" | shasum -a 256 -c - >/dev/null
+    fi
+    mkdir -p "$sdk_dir"
+    tar -C "$sdk_dir" --strip-components=1 -xzf "$tarball"
+  fi
+  export PATH="$sdk_dir/bin:$PATH"
 fi
-export PATH="$go_install/bin:$PATH"
+
+export GOMODCACHE="$cache_root/go-mod"
+export GOCACHE="$cache_root/go-build"
+mkdir -p "$GOMODCACHE" "$GOCACHE"
 export GOENV=off GOWORK=off GOTOOLCHAIN=local GOFLAGS=-mod=readonly
 
 for module in . examples internal/testdata/consumer tools; do
